@@ -20,6 +20,7 @@ const paths: Record<string, string> = {
   play: 'm8 4 12 8-12 8Z', warning: 'm12 3 10 18H2L12 3ZM12 9v5m0 3v.1',
   refresh: 'M20 7v5h-5M4 17v-5h5M5.5 7a8 8 0 0 1 13 0L20 12M4 12l1.5 5a8 8 0 0 0 13 0',
   close: 'm6 6 12 12M6 18 18 6',
+  download: 'M12 4v11m-5-5 5 5 5-5M5 20h14', upload: 'M12 15V4m-5 5 5-5 5 5M5 20h14',
 }
 </script>
 <template><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="paths[name] || paths.info" /></svg></template>

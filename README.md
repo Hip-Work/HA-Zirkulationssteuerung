@@ -70,6 +70,19 @@ Live-Lernen beginnt neu. Auch nach einem Neustart wird alte Historie erst wieder
 über **HA-Historie erneut einlesen** importiert. Bei aktiver Steuerung sind
 Bedarfsstarts weiterhin möglich, Musterstarts benötigen wieder genug Lerndaten.
 
+Unter **Einstellungen → Sichern & Übertragen** lässt sich eine JSON-Sicherung mit
+Freigabezeiten, Urlaubsprofil, Laufzeit, Tageslimit, Tagesprofilen, Lernproben und
+gelernter Schwelle herunterladen. Eine neue Installation übernimmt diese Datei nach
+ausdrücklicher Bestätigung und startet so mit den gelernten Mustern. Die Sicherung
+enthält keine Entity-IDs, Region, Tageszähler oder laufende Pumpenzeiten; Geräte werden
+in der neuen Installation neu gewählt. Die Datei wird vollständig validiert (Format,
+Version, Zeitfenster, Grenzen, Lernwerte). Tagesprofile außerhalb der Aufbewahrungszeit
+werden verworfen, und ohne Mindestdatenbasis von zwölf Lernproben gilt die
+Standardschwelle. Nach dem Import steht die Steuerung immer auf **Nur Monitoring**,
+ein von der Integration gestarteter Lauf wird beendet und der automatische
+Recorder-Import bleibt aus. Schlägt das Speichern der Einstellungen fehl, werden die
+vorherigen Lerndaten wiederhergestellt.
+
 Die Reset-Ansicht lässt sich nach dem Frontend-Build mit `cd frontend` und
 `npm run test:learning` in einem isolierten lokalen Chrome/Chromium prüfen
 (synthetische Daten, Desktop/Smartphone, helle/dunkle Ansicht und Fehlerfälle).

@@ -2,8 +2,9 @@
 import { computed, ref, watch } from 'vue'
 import UiIcon from './UiIcon.vue'
 import LearningDataSettings from './LearningDataSettings.vue'
-import type { ControlSettings, EntryStatus, SaveSettings, TimeWindow, ResetLearning } from '../types'
-const props = defineProps<{ entry: EntryStatus; saveSettings?: SaveSettings; resetLearning?: ResetLearning; disabled?: boolean }>()
+import BackupSettings from './BackupSettings.vue'
+import type { ControlSettings, EntryStatus, SaveSettings, TimeWindow, ResetLearning, ExportBackup, ImportBackup } from '../types'
+const props = defineProps<{ entry: EntryStatus; saveSettings?: SaveSettings; resetLearning?: ResetLearning; exportBackup?: ExportBackup; importBackup?: ImportBackup; disabled?: boolean }>()
 const clone = (value: ControlSettings): ControlSettings => JSON.parse(JSON.stringify(value))
 const draft = ref(clone(props.entry.settings))
 const runtimeMinutes = ref(String(props.entry.runtime_seconds / 60))
@@ -43,7 +44,7 @@ async function save() {
 </script>
 <template>
   <section class="control-settings settings-layout" aria-label="Zirkulation konfigurieren">
-    <aside class="settings-nav" aria-label="Einstellungsbereiche"><button v-for="item in [{key:'schedule',label:'Freigabezeiten',icon:'calendar'},{key:'operation',label:'Betrieb & Urlaub',icon:'sliders'},{key:'devices',label:'Sensoren & Region',icon:'link'},{key:'learning',label:'Lerndaten',icon:'refresh'}]" :key="item.key" type="button" :class="{active:section===item.key}" :aria-current="section===item.key?'page':undefined" @click="section=item.key"><UiIcon :name="item.icon" />{{ item.label }}</button><p class="nav-description">Freigaben erlauben gezielte Starts. Die Pumpe läuft innerhalb dieser Zeiten nicht dauerhaft.</p></aside>
+    <aside class="settings-nav" aria-label="Einstellungsbereiche"><button v-for="item in [{key:'schedule',label:'Freigabezeiten',icon:'calendar'},{key:'operation',label:'Betrieb & Urlaub',icon:'sliders'},{key:'devices',label:'Sensoren & Region',icon:'link'},{key:'learning',label:'Lerndaten',icon:'refresh'},{key:'backup',label:'Sichern & Übertragen',icon:'download'}]" :key="item.key" type="button" :class="{active:section===item.key}" :aria-current="section===item.key?'page':undefined" @click="section=item.key"><UiIcon :name="item.icon" />{{ item.label }}</button><p class="nav-description">Freigaben erlauben gezielte Starts. Die Pumpe läuft innerhalb dieser Zeiten nicht dauerhaft.</p></aside>
     <form class="settings-content" novalidate @submit.prevent="save" @input="edited" @change="edited">
       <fieldset v-show="section==='schedule'" class="settings-card surface" :disabled="saving || disabled">
         <legend class="visually-hidden">Wochenplan</legend><div class="section-heading"><UiIcon name="calendar" /><h3>Deine Freigabezeiten</h3></div><p class="settings-description">Lege fest, wann automatisch zirkuliert werden darf. Mehrere Zeiträume pro Tag sind möglich – etwa morgens und abends. Es gilt die Home-Assistant-Zeitzone.</p>
@@ -64,6 +65,7 @@ async function save() {
         <section class="surface settings-card"><div class="section-heading"><UiIcon name="calendar" /><h3>Feiertage &amp; Region</h3></div><p class="settings-description">An gesetzlichen Feiertagen gilt derselbe Plan wie an Sonntagen.</p><dl class="device-list"><div><dt>Land / Region</dt><dd>{{ entry.country ? [entry.country,entry.subdivision].filter(Boolean).join(' · ') : 'Nicht konfiguriert' }}</dd></div></dl><p class="settings-info">Land und Bundesland/Region sind in derselben HA-Konfiguration änderbar.</p></section>
       </div>
       <LearningDataSettings v-show="section==='learning'" :entry="entry" :reset-learning="resetLearning" :disabled="disabled || saving" />
+      <BackupSettings v-show="section==='backup'" :entry="entry" :export-backup="exportBackup" :import-backup="importBackup" :disabled="disabled || saving || dirty" />
       <p v-if="entry.reason==='pump_unreachable'" class="error">Pumpenfehler: Gerät und Erreichbarkeit prüfen. Erneutes Speichern quittiert den Fehler und gibt die gewählte Betriebsart wieder frei.</p>
       <p v-if="conflict" class="error" role="alert">Die Konfiguration wurde inzwischen geändert. Deine Eingaben wurden erhalten. Vor weiteren Änderungen den gespeicherten Stand neu laden.</p><p v-if="error" class="error" role="alert">{{ error }}</p><p v-if="message" class="success-message" role="status">{{ message }}</p>
       <div class="save-bar"><span class="save-caption" :class="{dirty}"><i class="status-dot"></i>{{ dirty?'Ungespeicherte Änderungen':'Alle Änderungen gespeichert' }}</span><div class="button-group"><button class="secondary-button" type="button" :disabled="saving" @click="reset">Gespeicherten Stand neu laden</button><button class="primary-button" type="submit" :disabled="saving || disabled || conflict || (!dirty && entry.reason!=='pump_unreachable')"><UiIcon name="check" />{{ saving?'Wird gespeichert …':'Änderungen speichern' }}</button></div></div>

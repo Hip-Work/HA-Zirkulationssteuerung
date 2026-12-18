@@ -19,6 +19,8 @@ from custom_components.warmwasser_zirkulation.app.api.websocket import (
     websocket_configure,
     websocket_import_history,
     websocket_reset_learning,
+    websocket_export_backup,
+    websocket_import_backup,
 )
 from custom_components.warmwasser_zirkulation.app.adapters.observations import OBSERVERS
 from custom_components.warmwasser_zirkulation.sensor import WarmwaterReasonSensor
@@ -249,6 +251,152 @@ class TestNativePanel(IsolatedAsyncioTestCase):
         assert observer._data() == original
         assert await observer.store.async_load() == original
         assert self.service_calls == []
+
+    async def call(self, handler, message):
+        done = asyncio.Event()
+        connection = SimpleNamespace(user=SimpleNamespace(is_admin=True),
+            send_result=Mock(side_effect=lambda *args:done.set()), send_error=Mock(side_effect=lambda *args:done.set()))
+        handler(self.hass, connection, message)
+        await asyncio.wait_for(done.wait(), 5)
+        return connection
+
+    async def test_backup_commands_require_admin_confirmation_and_a_loaded_entry(self):
+        export = {'id':30, 'type':DOMAIN+'/export_backup', 'entry_id':self.entry.entry_id}
+        restore = {'id':31, 'type':DOMAIN+'/import_backup', 'entry_id':self.entry.entry_id, 'backup':{}, 'confirm':True}
+        for handler, message in ((websocket_export_backup, export), (websocket_import_backup, restore)):
+            for user in (None, SimpleNamespace(is_admin=False)):
+                connection = SimpleNamespace(user=user, send_result=Mock(), send_error=Mock())
+                with self.assertRaises(Unauthorized):
+                    handler(self.hass, connection, message)
+            connection = await self.call(handler, message)
+            assert connection.send_error.call_args.args[1] == 'entry_unavailable'
+        await async_setup_entry(self.hass, self.entry)
+        observer = self.hass.data[OBSERVERS][self.entry.entry_id]
+        self.seed_learning(observer)
+        backup = (await self.call(websocket_export_backup, export)).send_result.call_args.args[1]['backup']
+        for confirmation in (False, None, 1):
+            connection = await self.call(websocket_import_backup, {**restore, 'backup':backup, 'confirm':confirmation})
+            assert connection.send_error.call_args.args[1] == 'confirmation_required'
+        assert observer.coordinator.model.samples == [.3] * 12
+        assert self.service_calls == []
+
+    async def test_backup_initializes_a_new_installation_in_monitoring_mode(self):
+        import json
+        await async_setup_entry(self.hass, self.entry)
+        source = self.hass.data[OBSERVERS][self.entry.entry_id]
+        self.seed_learning(source)
+        settings = source.coordinator.settings(); settings['mode'] = 'active'
+        settings['schedule']['mon'] = [{'start':'06:00', 'end':'08:00'}]
+        await source.coordinator.async_configure({**settings, 'runtime_seconds':300, 'max_starts':4},
+            source.coordinator.runtime.settings_revision)
+        connection = await self.call(websocket_export_backup,
+            {'id':32, 'type':DOMAIN+'/export_backup', 'entry_id':self.entry.entry_id})
+        backup = json.loads(json.dumps(connection.send_result.call_args.args[1]['backup']))
+        assert 'switch.test_pump' not in json.dumps(backup) and 'sensor.test_supply' not in json.dumps(backup)
+
+        target_entry = SimpleNamespace(entry_id='synthetic-new', title='New installation',
+            data={'flow_sensor':'sensor.test_supply', 'pump_entity':'switch.test_pump'}, options={})
+        self.entries[target_entry.entry_id] = target_entry
+        await async_setup_entry(self.hass, target_entry)
+        target = self.hass.data[OBSERVERS][target_entry.entry_id]
+        assert target.history.days == {} and target.coordinator.model.samples == []
+        connection = await self.call(websocket_import_backup, {'id':33, 'type':DOMAIN+'/import_backup',
+            'entry_id':target_entry.entry_id, 'backup':backup, 'confirm':True})
+        connection.send_error.assert_not_called()
+        result = connection.send_result.call_args.args[1]
+        assert result == {'imported':True, 'days':1, 'samples':12}
+        control = target.coordinator
+        assert control.runtime.enabled is False and control.runtime.demand_automation is False
+        assert control.runtime.schedule['mon'] == [{'start':'06:00', 'end':'08:00'}]
+        assert control.runtime_seconds == 300 and control.max_starts == 4
+        assert target.history.days == source.history.days
+        assert control.model.samples == [.3] * 12 and control.model.threshold == .2
+        assert target.history_import_suppressed is True and target.import_info['state'] == 'idle'
+
+        await async_unload_entry(self.hass, target_entry)
+        await async_setup_entry(self.hass, target_entry)
+        restored = self.hass.data[OBSERVERS][target_entry.entry_id]
+        assert restored.history.days == source.history.days
+        assert restored.coordinator.model.samples == [.3] * 12 and restored.coordinator.model.threshold == .2
+        assert restored.coordinator.runtime.schedule['mon'] == [{'start':'06:00', 'end':'08:00'}]
+        assert restored.coordinator.runtime.enabled is False
+        assert self.service_calls == []
+
+    async def test_invalid_backup_keeps_data_and_does_not_log_the_payload(self):
+        await async_setup_entry(self.hass, self.entry)
+        observer = self.hass.data[OBSERVERS][self.entry.entry_id]
+        self.seed_learning(observer)
+        original, runtime = observer._data(), observer.coordinator.runtime
+        backup = observer.export_backup()
+        backup['learning']['threshold'] = 'synthetic private payload'
+        with self.assertLogs('custom_components.warmwasser_zirkulation.app.api.websocket', level='WARNING') as logs:
+            connection = await self.call(websocket_import_backup, {'id':34, 'type':DOMAIN+'/import_backup',
+                'entry_id':self.entry.entry_id, 'backup':backup, 'confirm':True})
+        assert connection.send_error.call_args.args[1] == 'invalid_backup'
+        assert 'synthetic private payload' not in str(logs.output)
+        assert observer._data() == original and observer.coordinator.runtime is runtime
+        assert not observer.resetting
+        assert self.service_calls == []
+
+    async def test_backup_export_failure_and_busy_import_report_safe_errors(self):
+        await async_setup_entry(self.hass, self.entry)
+        observer = self.hass.data[OBSERVERS][self.entry.entry_id]
+        backup = observer.export_backup()
+        with patch.object(observer, '_data', side_effect=RuntimeError('synthetic private data')), \
+                self.assertLogs('custom_components.warmwasser_zirkulation.app.api.websocket', level='ERROR') as logs:
+            connection = await self.call(websocket_export_backup,
+                {'id':36, 'type':DOMAIN+'/export_backup', 'entry_id':self.entry.entry_id})
+        assert connection.send_error.call_args.args[1] == 'export_failed'
+        assert 'synthetic private data' not in str(logs.output)
+        observer.resetting = True
+        connection = await self.call(websocket_import_backup, {'id':37, 'type':DOMAIN+'/import_backup',
+            'entry_id':self.entry.entry_id, 'backup':backup, 'confirm':True})
+        observer.resetting = False
+        assert connection.send_error.call_args.args[1] == 'import_busy'
+        assert self.service_calls == []
+
+    async def test_backup_settings_failure_restores_previous_learning(self):
+        await async_setup_entry(self.hass, self.entry)
+        observer = self.hass.data[OBSERVERS][self.entry.entry_id]
+        backup = observer.export_backup()
+        self.seed_learning(observer)
+        original = observer._data()
+        await observer.store.async_save(original)
+        with patch.object(observer.coordinator.store, 'save', side_effect=RuntimeError('synthetic private data')), \
+                self.assertLogs('custom_components.warmwasser_zirkulation.app.api.websocket', level='ERROR') as logs:
+            connection = await self.call(websocket_import_backup, {'id':35, 'type':DOMAIN+'/import_backup',
+                'entry_id':self.entry.entry_id, 'backup':backup, 'confirm':True})
+        assert connection.send_error.call_args.args[1] == 'import_failed'
+        assert 'synthetic private data' not in str(logs.output)
+        assert observer._data() == original
+        assert await observer.store.async_load() == original
+        assert not observer.resetting
+        assert self.service_calls == []
+
+    async def test_backup_import_stops_an_owned_run_and_is_blocked_during_reset(self):
+        await async_setup_entry(self.hass, self.entry)
+        observer = self.hass.data[OBSERVERS][self.entry.entry_id]
+        control = observer.coordinator
+        settings = control.settings(); settings['mode'] = 'active'
+        settings['schedule'] = {day:[{'start':'00:00', 'end':'24:00'}] for day in settings['schedule']}
+        await control.async_configure(settings, control.runtime.settings_revision)
+        backup = observer.export_backup()
+        assert backup['settings']['mode'] == 'active'
+        from homeassistant.util import dt as dt_util
+        control.runtime.pump_until = dt_util.utcnow() + timedelta(minutes=5)
+        self.hass.states.async_set('switch.test_pump', 'on')
+        await observer.async_import_backup(backup)
+        assert control.runtime.enabled is False
+        await observer._control_tick(dt_util.utcnow())
+        assert control.runtime.pump_until is None
+        assert [call.service for call in self.service_calls] == ['turn_off']
+        observer.resetting = True
+        with self.assertRaises(ValueError):
+            await observer.async_import_backup(backup)
+        observer.resetting = False
+        observer.closed = True
+        with self.assertRaises(ValueError):
+            observer.export_backup()
 
     async def test_dashboard_write_permissions_validation_conflict_and_persistence(self):
         from custom_components.warmwasser_zirkulation.app.schemas.control import default_schedule

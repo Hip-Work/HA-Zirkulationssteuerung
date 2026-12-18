@@ -19,6 +19,7 @@ from ..services.usage import UsageHistory
 from ..services.pump_runs import merge_runs, recorder_window, runs_from_states, track_state
 from ..core.const import SCHEMA_VERSION
 from ..db.migrations import migrate_observation_payload
+from ..schemas.backup import build_backup, parse_backup
 
 _LOGGER = logging.getLogger(__name__)
 OBSERVERS = DOMAIN + '_observations'
@@ -281,6 +282,62 @@ class ObservationMonitor:
                 self.next_prediction = None
                 self.prediction_key = None
             _LOGGER.info('Circulation learning reset', extra={'reason':'learning_reset'})
+        finally:
+            if self.import_info['state'] == 'loading':
+                self.import_info['state'] = 'error'
+            self.resetting = False
+
+    def export_backup(self):
+        """Return a portable backup without entity IDs or runtime counters."""
+        if self.closed or not self.started:
+            raise ValueError('backup_unavailable')
+        return build_backup(self.coordinator.settings(), self.coordinator.runtime_seconds,
+            self.coordinator.max_starts, self._data(), dt_util.utcnow())
+
+    async def async_import_backup(self, payload):
+        """Replace settings and learning data with a validated backup.
+
+        Learning data is written first and confirmed on disk. If the settings
+        cannot be saved afterwards, the previous learning data is restored.
+        """
+        if self.closed or self.resetting:
+            raise ValueError('backup_import_unavailable')
+        zone = dt_util.get_time_zone(self.hass.config.time_zone) or timezone.utc
+        backup = parse_backup(payload, dt_util.utcnow().astimezone(zone).date())
+        learning = backup['learning']
+        self.resetting = True
+        try:
+            await self._cancel_import()
+            async with self.coordinator.lock:
+                if self.closed:
+                    raise ValueError('backup_import_unavailable')
+                previous = self._data()
+                info = {'state':'idle','days':0,'events':0,'assumed_pump_off':False,'until':None,'last_event':None}
+                # The Recorder of the new installation is not imported automatically
+                # over the restored profiles; "HA-Historie erneut einlesen" still works.
+                candidate = {**previous, 'days':learning['days'], 'history_import':info,
+                             'last_event':learning['last_event'], 'learning_samples':learning['learning_samples'],
+                             'threshold':learning['threshold'], 'history_import_suppressed':True}
+                await self.store.async_save_confirmed(candidate)
+                try:
+                    await self.coordinator.async_apply_imported_settings(backup['settings'])
+                except Exception:
+                    await self.store.async_save_confirmed(previous)
+                    raise
+                self.history = UsageHistory(learning['days'])
+                self.coordinator.model.samples = list(learning['learning_samples'])
+                self.coordinator.model.threshold = learning['threshold']
+                self.import_info = info
+                self.history_import_suppressed = True
+                self.last_event = datetime.fromisoformat(learning['last_event']) if learning['last_event'] else None
+                self.previous = None
+                self.control_samples = []
+                self.valid_after = dt_util.utcnow()
+                self.next_prediction = None
+                self.prediction_key = None
+            _LOGGER.info('Circulation backup imported', extra={'reason':'backup_imported',
+                'days':len(learning['days']), 'samples':len(learning['learning_samples'])})
+            return {'days':len(learning['days']), 'samples':len(learning['learning_samples'])}
         finally:
             if self.import_info['state'] == 'loading':
                 self.import_info['state'] = 'error'
