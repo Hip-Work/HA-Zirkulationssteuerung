@@ -150,7 +150,9 @@ physische Pumpenbefehle bleiben in der Python-Integration.
 .venv\Scripts\python.exe -m pytest -q --cov=custom_components.warmwasser_zirkulation --cov-branch --cov-report=term-missing
 .venv\Scripts\python.exe -m compileall -q custom_components tests
 .venv\Scripts\python.exe -m bandit -r custom_components -ll
-.venv\Scripts\python.exe -m pip_audit --skip-editable
+# Vorübergehende Ausnahme: Home Assistant 2026.11 pinnt orjson==3.13.0 (PYSEC-2026-4403 bis -4406),
+# eine korrigierte Version existiert noch nicht. Entfernen, sobald HA eine gefixte orjson-Version pinnt.
+.venv\Scripts\python.exe -m pip_audit --skip-editable --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
 
 cd frontend
 npm test
