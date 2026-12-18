@@ -19,6 +19,24 @@ describe('HA connection composable', () => {
     expect(connection.state.entries[0].sample_size).toBe(0)
     expect(connection.state.entries[0].threshold).toBe(.12)
   })
+  it('exports a backup without refreshing and imports it with confirmation and a refresh', async () => {
+    const connection=panel(), backup={format:'warmwasser_zirkulation.backup'}
+    const callWS=vi.fn().mockResolvedValueOnce({entries:[entry()]}).mockResolvedValueOnce({backup})
+      .mockResolvedValueOnce({imported:true}).mockResolvedValueOnce({entries:[entry()]})
+    connection.setHass({callWS});connection.connect();await flushPromises()
+    await expect(connection.exportBackup('synthetic-entry')).resolves.toEqual(backup)
+    expect(callWS).toHaveBeenNthCalledWith(2,{type:'warmwasser_zirkulation/export_backup',entry_id:'synthetic-entry'})
+    await connection.importBackup('synthetic-entry',backup)
+    expect(callWS).toHaveBeenNthCalledWith(3,{type:'warmwasser_zirkulation/import_backup',entry_id:'synthetic-entry',backup,confirm:true})
+    expect(callWS).toHaveBeenNthCalledWith(4,{type:'warmwasser_zirkulation/status'})
+  })
+  it('rejects backup export without a connection or with an invalid response', async () => {
+    const connection=panel()
+    await expect(connection.exportBackup('synthetic-entry')).rejects.toThrow('unavailable')
+    const callWS=vi.fn().mockResolvedValueOnce({entries:[entry()]}).mockResolvedValueOnce({backup:null})
+    connection.setHass({callWS});connection.connect();await flushPromises()
+    await expect(connection.exportBackup('synthetic-entry')).rejects.toThrow('invalid_response')
+  })
   it('waits for the authenticated HA connection and stops polling on disconnect', async () => {
     vi.useFakeTimers()
     const connection=panel();connection.connect()

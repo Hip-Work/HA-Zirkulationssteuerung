@@ -56,6 +56,15 @@ export function useHomeAssistantPanel() {
     }
   }
 
+  // Reads a backup without changing state; the result goes straight to a file download.
+  async function exportBackup(entryId: string) {
+    const connection = hass
+    if (!connection || !connected) throw new Error('unavailable')
+    const response = await connection.callWS<{ backup: unknown }>({ type: 'warmwasser_zirkulation/export_backup', entry_id: entryId })
+    if (!response || typeof response.backup !== 'object' || response.backup === null) throw new Error('invalid_response')
+    return response.backup
+  }
+
   async function refresh() {
     if (!hass || !connected || pending || commanding) return
     const currentGeneration = generation
@@ -82,5 +91,7 @@ export function useHomeAssistantPanel() {
     }),
     importHistory: (entryId: string) => command({ type: 'warmwasser_zirkulation/import_history', entry_id: entryId }),
     resetLearning: (entryId: string) => command({ type: 'warmwasser_zirkulation/reset_learning', entry_id: entryId, confirm: true }),
+    exportBackup,
+    importBackup: (entryId: string, backup: unknown) => command({ type: 'warmwasser_zirkulation/import_backup', entry_id: entryId, backup, confirm: true }),
   }
 }

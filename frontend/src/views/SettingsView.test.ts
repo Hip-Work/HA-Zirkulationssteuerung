@@ -19,6 +19,27 @@ describe('settings page', () => {
     await wrapper.setProps({state:{...state,error:'Verbindung prüfen'}})
     expect(cards[1].get('button').attributes('disabled')).toBeDefined()
   })
+  it('offers backup and restore for the selected system', async () => {
+    const first=entry(), second={...entry(),entry_id:'second',title:'Second synthetic system'}
+    const state={entries:[first,second],loading:false,error:null as string|null,updatedAt:null}
+    const exportBackup=vi.fn().mockRejectedValue(new Error('offline')), importBackup=vi.fn()
+    const wrapper=mount(SettingsView,{props:{state,exportBackup,importBackup}})
+    await wrapper.get('select').setValue('second')
+    await wrapper.findAll('.control-settings')[1].findAll('.settings-nav button').find(button=>button.text()==='Sichern & Übertragen')!.trigger('click')
+    const cards=wrapper.findAll('.backup-settings')
+    expect(cards[1].attributes('style') ?? '').not.toContain('display: none')
+    await cards[1].get('button').trigger('click'); await flushPromises()
+    expect(exportBackup).toHaveBeenCalledExactlyOnceWith('second')
+    await wrapper.setProps({state:{...state,error:'Verbindung prüfen'}})
+    expect(cards[1].get('button').attributes('disabled')).toBeDefined()
+  })
+  it('pauses backup actions while settings have unsaved changes', async () => {
+    const wrapper=mount(SettingsView,{props:{state:{entries:[entry()],loading:false,error:null,updatedAt:null},exportBackup:vi.fn(),importBackup:vi.fn()}})
+    const card=wrapper.get('.backup-settings')
+    expect(card.get('button').attributes('disabled')).toBeUndefined()
+    await wrapper.get('[aria-label="Montag Zeitraum hinzufügen"]').trigger('click')
+    expect(card.get('button').attributes('disabled')).toBeDefined()
+  })
   it('offers no fabricated system during initial loading', () => {
     const wrapper=mount(SettingsView,{props:{state:{entries:[],loading:true,error:null,updatedAt:null}}})
     expect(wrapper.get('[role=status]').text()).toContain('geladen')
