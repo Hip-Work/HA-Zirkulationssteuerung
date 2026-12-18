@@ -547,8 +547,12 @@ class TestNativePanel(IsolatedAsyncioTestCase):
 
     async def test_missing_assets_fail_explicitly_without_leaking_an_observer(self):
         with patch('custom_components.warmwasser_zirkulation.app.adapters.panel.asset_version', side_effect=FileNotFoundError):
-            with self.assertRaises(ConfigEntryNotReady):
+            with self.assertRaises(ConfigEntryNotReady) as raised:
                 await async_setup_entry(self.hass, self.entry)
+        message = str(raised.exception)
+        assert 'Dashboard-Dateien fehlen' in message
+        assert 'HACS' in message and 'Release' in message
+        assert 'npm run build' in message
         assert not self.hass.data[DOMAIN]
         assert not self.hass.data[OBSERVERS]
         self.hass.config_entries.async_forward_entry_setups.assert_not_awaited()
