@@ -228,7 +228,9 @@ Mit Home Assistant 2026.11.2 getestet.
 .venv\Scripts\python.exe -m pip install -e ".[security]"
 .venv\Scripts\python.exe -m bandit -r custom_components -ll
 # Das lokale Editable-Paket ist nicht auf PyPI veröffentlicht und wird übersprungen.
-.venv\Scripts\python.exe -m pip_audit --skip-editable
+# Vorübergehende Ausnahme: Home Assistant 2026.11 pinnt orjson==3.13.0 (PYSEC-2026-4403 bis -4406),
+# eine korrigierte Version existiert noch nicht. Entfernen, sobald HA eine gefixte orjson-Version pinnt.
+.venv\Scripts\python.exe -m pip_audit --skip-editable --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
 ```
 
 ### Vue

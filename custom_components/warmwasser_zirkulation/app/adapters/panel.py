@@ -33,7 +33,12 @@ async def async_register_frontend(hass):
         try:
             version = await hass.async_add_executor_job(asset_version)
         except OSError:
-            raise ConfigEntryNotReady('Dashboard-Dateien fehlen. Im Projektordner frontend den Befehl npm run build ausführen und den Integrationsordner vollständig kopieren.') from None
+            raise ConfigEntryNotReady(
+                'Dashboard-Dateien fehlen. Bitte in HACS eine veröffentlichte Version '
+                '(Release) statt des Entwicklungsstands installieren und Home Assistant '
+                'neu starten. Bei manueller Installation vorher im Ordner frontend '
+                '"npm run build" ausführen.'
+            ) from None
         if not state.get('resources_registered'):
             await hass.http.async_register_static_paths([
                 StaticPathConfig(STATIC_URL, str(ASSET_DIRECTORY), False),
