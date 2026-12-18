@@ -8,7 +8,8 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.exceptions import ConfigEntryNotReady
 
 from ..core.const import DOMAIN
-from ..api.websocket import websocket_status, websocket_configure, websocket_import_history, websocket_reset_learning
+from ..api.websocket import (websocket_status, websocket_configure, websocket_import_history, websocket_reset_learning,
+    websocket_export_backup, websocket_import_backup)
 
 STATIC_URL = '/warmwasser-zirkulation-static'
 PANEL_URL = 'warmwasser-zirkulation'
@@ -48,6 +49,8 @@ async def async_register_frontend(hass):
             websocket_api.async_register_command(hass, websocket_configure)
             websocket_api.async_register_command(hass, websocket_import_history)
             websocket_api.async_register_command(hass, websocket_reset_learning)
+            websocket_api.async_register_command(hass, websocket_export_backup)
+            websocket_api.async_register_command(hass, websocket_import_backup)
             state['resources_registered'] = True
         if not state.get('icon_url'):
             icon_url = f'{ICON_URL}?v={version}'

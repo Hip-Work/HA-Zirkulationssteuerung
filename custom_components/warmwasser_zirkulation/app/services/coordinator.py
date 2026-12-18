@@ -76,17 +76,32 @@ class CirculationCoordinator:
         async with self.lock:
             if type(revision) is not int or revision != self.runtime.settings_revision:
                 raise ValueError("settings_conflict")
-            active = values["mode"] == "active"
-            candidate = replace(self.runtime, enabled=active, demand_automation=active, control_fault=False,
-                                schedule=values["schedule"], vacation_active=values["vacation_active"],
-                                vacation_windows=values["vacation_windows"], settings_revision=revision + 1,
-                                runtime_seconds=values.get("runtime_seconds", self.runtime_seconds),
-                                max_starts=values.get("max_starts", self.max_starts),
-                                last_reason="waiting_for_demand" if active else "monitoring")
-            # Publish settings only after successful durable persistence.
-            await self.store.save(candidate.__dict__)
-            self.runtime = candidate
+            await self._save_settings(values)
             _LOGGER.info("Circulation settings saved", extra={"reason": "control_settings_saved"})
+
+    async def async_apply_imported_settings(self, values):
+        """Apply validated backup settings; the caller must hold ``self.lock``.
+
+        An import never enables automatic starts: the mode is always monitoring,
+        and a run started by this integration is stopped by the next control tick.
+        """
+        if not self.lock.locked():
+            raise RuntimeError("Imported settings need the coordinator lock")
+        values = validate_control_settings({**values, "mode": "monitoring"})
+        await self._save_settings(values)
+
+    async def _save_settings(self, values):
+        active = values["mode"] == "active"
+        candidate = replace(self.runtime, enabled=active, demand_automation=active, control_fault=False,
+                            schedule=values["schedule"], vacation_active=values["vacation_active"],
+                            vacation_windows=values["vacation_windows"],
+                            settings_revision=self.runtime.settings_revision + 1,
+                            runtime_seconds=values.get("runtime_seconds", self.runtime_seconds),
+                            max_starts=values.get("max_starts", self.max_starts),
+                            last_reason="waiting_for_demand" if active else "monitoring")
+        # Publish settings only after successful durable persistence.
+        await self.store.save(candidate.__dict__)
+        self.runtime = candidate
 
     async def async_set_mode(self, enabled):
         # HA switch and panel use the same serialization and persistence path.

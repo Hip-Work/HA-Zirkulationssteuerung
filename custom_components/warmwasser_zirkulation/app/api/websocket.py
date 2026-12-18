@@ -78,3 +78,55 @@ async def websocket_reset_learning(hass, connection, msg):
         connection.send_error(msg['id'], 'reset_failed', 'Die Lerndaten konnten nicht zurückgesetzt werden.')
         return
     connection.send_result(msg['id'], {'reset':True})
+
+
+@websocket_api.websocket_command({vol.Required('type'): DOMAIN + '/export_backup', vol.Required('entry_id'): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_export_backup(hass, connection, msg):
+    observer = hass.data.get(DOMAIN + '_observations', {}).get(msg['entry_id'])
+    if observer is None:
+        connection.send_error(msg['id'], 'entry_unavailable', 'Die Integration ist nicht geladen.')
+        return
+    try:
+        backup = observer.export_backup()
+    except Exception as error:
+        logging.getLogger(__name__).error('Backup could not be exported',
+            extra={'reason':'backup_export_failed', 'error_type':type(error).__name__})
+        connection.send_error(msg['id'], 'export_failed', 'Die Sicherung konnte nicht erstellt werden.')
+        return
+    connection.send_result(msg['id'], {'backup': backup})
+
+
+@websocket_api.websocket_command({vol.Required('type'): DOMAIN + '/import_backup',
+    vol.Required('entry_id'): str, vol.Required('backup'): dict, vol.Required('confirm'): True})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_import_backup(hass, connection, msg):
+    observer = hass.data.get(DOMAIN + '_observations', {}).get(msg['entry_id'])
+    if observer is None:
+        connection.send_error(msg['id'], 'entry_unavailable', 'Die Integration ist nicht geladen.')
+        return
+    # Validate direct calls too, rather than relying only on the WS schema.
+    if msg.get('confirm') is not True:
+        connection.send_error(msg['id'], 'confirmation_required', 'Der Import muss bestätigt werden.')
+        return
+    try:
+        result = await observer.async_import_backup(msg['backup'])
+    except ValueError as error:
+        if str(error) == 'backup_import_unavailable':
+            connection.send_error(msg['id'], 'import_busy',
+                'Gerade läuft ein Zurücksetzen oder Import. Bitte kurz warten und erneut versuchen.')
+            return
+        # Codes are fixed strings from the validator; the payload itself is never logged.
+        logging.getLogger(__name__).warning('Backup rejected', extra={'reason':'backup_invalid', 'code':str(error)})
+        connection.send_error(msg['id'], 'invalid_backup',
+            'Die Datei ist keine gültige Sicherung dieser Integration oder enthält ungültige Werte.')
+        return
+    except Exception as error:
+        logging.getLogger(__name__).error('Backup could not be imported',
+            extra={'reason':'backup_import_failed', 'error_type':type(error).__name__})
+        connection.send_error(msg['id'], 'import_failed',
+            'Die Sicherung konnte nicht übernommen werden. Die bisherigen Daten bleiben erhalten.')
+        return
+    connection.send_result(msg['id'], {'imported': True, **result})

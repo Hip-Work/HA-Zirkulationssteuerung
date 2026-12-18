@@ -137,3 +137,19 @@ async def test_long_runtime_requires_the_whole_run_to_fit_inside_permission():
     now = datetime(2026, 1, 5, 6, tzinfo=timezone.utc)
     assert await control.process(samples(now), now) == 'outside_schedule'
     assert control.pump.calls == []
+
+
+@pytest.mark.asyncio
+async def test_imported_settings_need_the_lock_and_always_select_monitoring():
+    pump, store = Pump(), Store()
+    coordinator = CirculationCoordinator(pump, store, "switch.pump")
+    values = {**coordinator.settings(), "mode": "active", "runtime_seconds": 90, "max_starts": 3}
+    with pytest.raises(RuntimeError):
+        await coordinator.async_apply_imported_settings(values)
+    assert store.data == {} and coordinator.runtime.settings_revision == 0
+    async with coordinator.lock:
+        await coordinator.async_apply_imported_settings(values)
+    assert coordinator.runtime.enabled is False and coordinator.runtime.demand_automation is False
+    assert coordinator.runtime_seconds == 90 and coordinator.max_starts == 3
+    assert coordinator.runtime.settings_revision == 1 and store.data["settings_revision"] == 1
+    assert pump.calls == []
