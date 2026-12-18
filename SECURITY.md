@@ -35,7 +35,7 @@ vollständig durch Dateien im Repository erzwungen werden.
 
 Bitte veröffentliche keine Details zu einer nicht behobenen Schwachstelle in einem
 öffentlichen Issue. Verwende ausschließlich
-[GitHub Private Vulnerability Reporting](https://github.com/szech77/HA_Zirkulationssteuerung/security/advisories/new)
+[GitHub Private Vulnerability Reporting](https://github.com/Hip-Work/HA-Zirkulationssteuerung/security/advisories/new)
 für vertrauliche Meldungen. Dadurch bleiben die Details zunächst auf die Maintainer
 und die beteiligten Sicherheitsforscher beschränkt.
 

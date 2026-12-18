@@ -15,9 +15,9 @@
     "panel_custom",
     "websocket_api"
   ],
-  "documentation": "https://github.com/szech77/HA_Zirkulationssteuerung",
+  "documentation": "https://github.com/Hip-Work/HA-Zirkulationssteuerung",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/szech77/HA_Zirkulationssteuerung/issues",
+  "issue_tracker": "https://github.com/Hip-Work/HA-Zirkulationssteuerung/issues",
   "requirements": [
     "holidays>=0.108"
   ],
